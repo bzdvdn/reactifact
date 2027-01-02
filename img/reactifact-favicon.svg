@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Reactifact">
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="16" y1="54" x2="52" y2="50">
+      <stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#8b93ff"/>
+    </linearGradient>
+    <mask id="m">
+      <g fill="none" stroke="#fff" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="18.5" y1="13" x2="18.5" y2="52"/>
+        <line x1="18.5" y1="13" x2="38" y2="13"/>
+        <path d="M38 13 C47 13 49.5 18 49.5 24.5 C49.5 31 47 36.5 38 36.5"/>
+        <line x1="38" y1="36.5" x2="49.5" y2="52"/>
+      </g>
+      <path d="M49.5 52 L44 48.2 L47.8 43.5 Z" fill="#fff"/>
+      <circle cx="18.5" cy="52" r="2.6" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0b0e12"/>
+  <rect width="64" height="64" fill="url(#g)" mask="url(#m)"/>
+  <circle cx="18.5" cy="52" r="4" fill="none" stroke="url(#g)" stroke-width="2.2"/>
+</svg>

@@ -1,0 +1,3854 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Reactive, artifact-driven agent runtime: agents transform versioned, typed, provenance-aware artifacts inside an evolving context">
+      
+      
+      
+        <link rel="canonical" href="https://bzdvdn.github.io/reactifact/en/claims/">
+      
+      
+        <link rel="prev" href="../design-notes/patches/">
+      
+      
+        <link rel="next" href="../api-stability/">
+      
+      
+        
+          <link rel="alternate" href="https://bzdvdn.github.io/reactifact/en/" hreflang="en">
+        
+          <link rel="alternate" href="https://bzdvdn.github.io/reactifact/ru/" hreflang="ru">
+        
+      
+      
+      <link rel="icon" href="../../img/reactifact-favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Claims and proof - Reactifact</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#claims-and-proof" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Reactifact" class="md-header__button md-logo" aria-label="Reactifact" data-md-component="logo">
+      
+  <img src="../../img/reactifact-mark-header.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Reactifact
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Claims and proof
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Select language">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="https://bzdvdn.github.io/reactifact/en/" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="https://bzdvdn.github.io/reactifact/ru/" hreflang="ru" class="md-select__link">
+              Русский
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/bzdvdn/reactifact" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    bzdvdn/reactifact
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Start here
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../effects/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Build
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../scheduler-semantics/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Operate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../migrating/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Migrate & compare
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../api/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../design-notes/adaptive/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Design notes
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../ru/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Русский
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Reactifact" class="md-nav__button md-logo" aria-label="Reactifact" data-md-component="logo">
+      
+  <img src="../../img/reactifact-mark-header.svg" alt="logo">
+
+    </a>
+    Reactifact
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/bzdvdn/reactifact" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    bzdvdn/reactifact
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start here
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_1" id="__nav_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Start here
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../control-flow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Control flow (Command/Send)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cookbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cookbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../why-reactifact/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Why reactifact
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ai-docs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use docs with coding agents
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../chat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-turn & chat
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Build
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../knowledge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../patterns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust & safety
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../a2a/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A2A
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scheduler-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Execution model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Observability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../durability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Durability & resume
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../branching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Branching & merge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sandbox/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sandbox
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../viz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visualization & CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrate & compare
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migrate & compare
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.46/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.46.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.40/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.40.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.38/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.38.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.35/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.35.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.33/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.33.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.32.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.31/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.31.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.30/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.30.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.25/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.25.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.24.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.23/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.23.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.20/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating from 0.1.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../port-matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Port matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../reference/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Auto-generated reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Auto-generated reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/knowledge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/masking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Masking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/tracing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tracing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design notes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design notes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design-notes/adaptive/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adaptive scheduler
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design-notes/patches/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Patch model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claims and proof
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api-stability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API stability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../decisions/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture decisions
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_4" id="__nav_7_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0001-derived-graph/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Derived graph
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0002-agent-owns-wake-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent wake contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0003-select-vs-consume/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Select vs Consume
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0004-return-style-first/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Return-style first
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0005-single-process-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Single-process boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0006-canonical-select/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Canonical Select
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0007-typed-flow-graph/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Typed Flow graph
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0008-flow-nodes-ports-and-stages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flow nodes, ports and stages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0009-flow-results-and-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flow results and effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../constitution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Constitution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release process
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../ru/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Русский
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Русский
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Быстрый старт
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Концепции
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/control-flow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Управление потоком (Command/Send)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/cookbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cookbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/why-reactifact/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Почему reactifact
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Сравнение
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/ai-docs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docs для coding-агентов
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Тестирование
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Observability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ru/api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/bzdvdn/reactifact/edit/master/docs/en/claims.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="claims-and-proof">Claims and proof<a class="headerlink" href="#claims-and-proof" title="Permanent link">&para;</a></h1>
+<p>reactifact's documentation makes claims about runtime behaviour; this page
+maps the load-bearing ones to the code that implements them and the tests that
+pin them. <code>tests/test_claims_map.py</code> parses the tables on this page, the
+contract-test list in <a href="../scheduler-semantics/">Scheduler semantics</a> and the
+test references in the support example README, and fails if a referenced test
+or file is missing — a claim without a test is a docs bug.</p>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Implementation</th>
+<th>Tests</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A typed <code>Flow</code> derives dispatch from artifact ports, stages and lifecycle events</td>
+<td><code>reactifact/flow/flow/core.py</code>, <code>reactifact/flow/compiled/</code></td>
+<td><code>tests/test_flow_ports.py::test_typed_flow_explicit_ports_and_registry</code>, <code>tests/test_flow_ports.py::test_typed_flow_lifecycle_event_ports</code></td>
+</tr>
+<tr>
+<td>Staged flows run stages as quiescence barriers and record the stage on spans</td>
+<td><code>reactifact/runtime/schedule.py</code>, <code>reactifact/flow/stage.py</code></td>
+<td><code>tests/test_flow_ports.py::test_flow_stages_group_nodes_schedule_and_record_stage_on_spans</code>, <code>tests/test_scheduler_semantics.py::test_stage_runs_to_quiescence_before_the_next_stage</code></td>
+</tr>
+<tr>
+<td>Same flow + seed + deterministic ids produce the same state hash and commit order</td>
+<td><code>reactifact/audit.py</code>, <code>reactifact/replay.py</code></td>
+<td><code>tests/test_determinism.py::test_reactive_flow_is_reproducible_run_to_run</code>, <code>tests/test_determinism.py::test_staged_flow_is_reproducible_run_to_run</code></td>
+</tr>
+<tr>
+<td>Work and commit order follow priority, not registration order or task completion</td>
+<td><code>reactifact/runtime/runtime.py</code></td>
+<td><code>tests/test_determinism.py::test_priority_orders_commits_independently_of_registration_order</code>, <code>tests/test_determinism.py::test_equal_priority_keeps_registration_order</code></td>
+</tr>
+<tr>
+<td>A generation reads a snapshot, so same-generation writes are invisible to siblings</td>
+<td><code>reactifact/runtime/runtime.py</code></td>
+<td><code>tests/test_scheduler_semantics.py::test_generation_snapshot_defers_consumer_of_same_generation_write</code></td>
+</tr>
+<tr>
+<td>Budget slicing stops at <code>max_runs</code> and reports <code>budget_runs_exceeded</code></td>
+<td><code>reactifact/runtime/runtime.py</code>, <code>reactifact/budget.py</code></td>
+<td><code>tests/test_scheduler_semantics.py::test_budget_slice_runs_by_priority_and_reports_exceeded</code></td>
+</tr>
+<tr>
+<td>Sync nodes run inline on the event loop; per-turn contextvars are isolated under <code>asyncio.gather</code></td>
+<td><code>reactifact/flow/compiled/</code>, <code>reactifact/request.py</code>, <code>reactifact/effects.py</code></td>
+<td><code>tests/test_execution_model.py::test_sync_node_runs_inline_on_the_event_loop_thread</code>, <code>tests/test_execution_model.py::test_parallel_turns_isolate_request_invocation_and_effects</code></td>
+</tr>
+<tr>
+<td><code>verify_run</code> certifies repeated runs by stable <code>context_hash</code></td>
+<td><code>reactifact/replay.py</code>, <code>reactifact/audit.py</code></td>
+<td><code>tests/test_replay.py::test_verify_run_deterministic_and_recording</code>, <code>tests/test_determinism.py::test_verify_run_certifies_repeated_staged_runs</code></td>
+</tr>
+<tr>
+<td>An audit report walks provenance and records code/model/prompt versions outside the state hash</td>
+<td><code>reactifact/audit.py</code></td>
+<td><code>tests/test_fintech_audit.py::test_fintech_audit_computes_figures_and_walks_provenance</code>, <code>tests/test_audit_versions.py::test_git_describe_is_the_checkout_default</code></td>
+</tr>
+<tr>
+<td>The legacy <code>canonical-json-v1</code> verifier is frozen byte-for-byte; widened vectors pin Unicode, absent optional and unknown fields in an external fixture with a schema-versioned header, one-to-one directory/manifest entries, manifest-driven legacy module path and manifest <code>file_sha256</code>/<code>canonical_sha256</code></td>
+<td><code>reactifact/legacy/canonical_json_v1.py</code>, <code>tests/fixtures/legacy_canonical_json_v1/manifest.json</code></td>
+<td><code>tests/test_legacy_canonical.py::test_legacy_module_blob_is_frozen</code>, <code>tests/test_legacy_canonical.py::test_golden_fixture_manifest_and_hashes_are_consistent</code>, <code>tests/test_legacy_canonical.py::test_fixture_manifest_directory_mismatch_fails_by_name</code>, <code>tests/test_legacy_canonical.py::test_widened_legacy_vector_pins_unicode_optional_and_transient</code>, <code>tests/test_legacy_canonical.py::test_widened_legacy_vector_ignores_unknown_extra_field</code></td>
+</tr>
+<tr>
+<td>Approval binds the exact Decision hash + TTL; every <code>unverifiable</code> reply carries a registered reason code, while older rows without one still read as <code>unverifiable</code></td>
+<td><code>examples/support/steps.py</code>, <code>examples/support/models.py</code>, <code>reactifact/recipes/approval/models.py</code></td>
+<td><code>tests/test_support_example.py::test_approval_is_bound_to_decision_hash_and_expires</code>, <code>tests/test_support_example.py::test_unverifiable_approval_carries_stable_reason_code</code>, <code>tests/test_support_example.py::test_old_unverifiable_reply_fixture_stays_valid_without_reason_code</code></td>
+</tr>
+<tr>
+<td>A pending approval whose Decision changed is surfaced as <code>stale</code> before <code>finalize</code></td>
+<td><code>examples/support/steps.py</code>, <code>examples/support/pipeline.py</code></td>
+<td><code>tests/test_support_example.py::test_pending_approval_is_surfaced_stale_before_finalize</code></td>
+</tr>
+<tr>
+<td>Replay drift reason codes are namespaced, write-strict and read-tolerant; deprecated codes stay exportable but reject new writes</td>
+<td><code>reactifact/consume/correlated.py</code></td>
+<td><code>tests/test_replay_reason_codes.py::test_register_deprecate_export_and_read_tolerant_classification</code>, <code>tests/test_replay_reason_codes.py::test_unknown_future_reason_code_is_preserved_and_surfaced_unclassified</code>, <code>tests/test_join_ambiguity.py::test_replay_reason_code_is_write_strict_and_accepts_registered_code</code></td>
+</tr>
+<tr>
+<td>The public API surface is snapshotted; removals and signature changes fail CI</td>
+<td><code>tests/test_public_api.py</code>, <code>tests/fixtures/public_api.json</code></td>
+<td><code>tests/test_public_api.py::test_public_api_matches_snapshot</code>, <code>tests/test_public_api.py::test_core_tier_exports_are_present</code></td>
+</tr>
+<tr>
+<td>The version is consistent between <code>pyproject.toml</code>, the installed package and the latest <code>CHANGELOG.md</code> entry</td>
+<td><code>pyproject.toml</code>, <code>CHANGELOG.md</code></td>
+<td><code>tests/test_version.py::test_version_matches_pyproject_and_latest_changelog_entry</code></td>
+</tr>
+<tr>
+<td>Fixture manifests support a witnessed anchor, reject vague scopes, keep unanchored manifests visibly unanchored and separate fixture/extractor authorship</td>
+<td><code>reactifact/testing/calibration.py</code></td>
+<td><code>tests/test_calibration.py::test_fixture_manifest_protocol_anchor_and_warnings</code>, <code>tests/test_calibration.py::test_calibration_report_separates_fixture_and_extractor_authorship</code></td>
+</tr>
+<tr>
+<td>Consumers of a <code>FLAG</code> expectation get <code>unwaived</code> unless they read <code>ExpectationResult</code>; explicit waivers suppress it, expire as <code>waiver_expired</code>, renew append-only and appear in <code>describe()</code>/trace; per-expectation severity promotes via <code>warn_until</code></td>
+<td><code>reactifact/expectations/</code>, <code>reactifact/validate.py</code></td>
+<td><code>tests/test_expectations.py::test_consumer_of_flag_expectation_is_unwaived_without_expectation_result</code>, <code>tests/test_expectations.py::test_waiver_suppresses_consumer_gate_and_is_visible_in_describe</code>, <code>tests/test_expectations.py::test_expired_waiver_re_enables_gate_with_distinct_diagnostic</code>, <code>tests/test_expectations.py::test_expectation_consumer_gate_severity_and_warn_until_promotion</code>, <code>tests/test_expectations.py::test_trace_records_waiver_decision_for_consumer_node</code></td>
+</tr>
+<tr>
+<td><code>Expectation</code> / <code>AggregateExpectation</code> model class <code>artifact_type</code> resolves to a canonical <code>type_id_of</code> id, disambiguates same-name classes, resolves registered aliases, preserves legacy name-only matching and keeps 0.46/default manifest digests stable; <code>describe()</code> exposes the id</td>
+<td><code>reactifact/expectations/</code>, <code>reactifact/types.py</code></td>
+<td><code>tests/test_expectations.py::test_artifact_type_accepts_model_class_with_canonical_type_id</code>, <code>tests/test_expectations.py::test_artifact_type_id_disambiguates_same_name_and_resolves_aliases</code>, <code>tests/test_expectations.py::test_describe_surfaces_canonical_artifact_type_id</code>, <code>tests/test_expectations.py::test_aggregate_flag_records_result_and_manifest</code></td>
+</tr>
+<tr>
+<td>A passed <code>warn_until</code> emits <code>expectation_stage_promoted</code> even with zero violations; scoped <code>ExpectationStageAck</code> suppresses only the notice (not the gate), expires/config-invalidates, renews append-only and is visible in <code>describe()</code>/validation</td>
+<td><code>reactifact/expectations/</code>, <code>reactifact/validate.py</code>, <code>reactifact/flow/flow/core.py</code></td>
+<td><code>tests/test_expectations.py::test_stage_promotion_issue_appears_without_violations_and_stays_warning_notice</code>, <code>tests/test_expectations.py::test_stage_ack_suppresses_only_notice_not_gate_and_is_scoped_by_config</code>, <code>tests/test_expectations.py::test_expired_stage_ack_resurfaces_notice_and_renewal_appends</code>, <code>tests/test_expectations.py::test_stage_ack_validation_and_aggregate_promotion</code></td>
+</tr>
+<tr>
+<td>Aggregate expectations reduce across artifacts pre-commit, versioned registry pins definitions and guardrail composition works</td>
+<td><code>reactifact/expectations/</code>, <code>reactifact/guardrails.py</code></td>
+<td><code>tests/test_expectations.py::test_aggregate_expectation_reduces_across_artifacts_and_blocks_precommit</code>, <code>tests/test_expectations.py::test_aggregate_flag_records_result_and_manifest</code>, <code>tests/test_expectations.py::test_versioned_expectation_registry_and_manifest</code></td>
+</tr>
+<tr>
+<td><code>QUARANTINE</code> commits with a typed marker (no retroactive undo), consumers opt in with skip/propagate and compensation is recorded explicitly</td>
+<td><code>reactifact/expectations/</code>, <code>reactifact/flow/compiled/</code></td>
+<td><code>tests/test_expectations.py::test_quarantine_marks_committed_artifact_and_never_retroactively_undoes</code>, <code>tests/test_expectations.py::test_quarantine_consumer_opt_in_skip_and_propagate</code></td>
+</tr>
+<tr>
+<td>Quarantine has an explicit disposition/claim queue and app-owned deterministic retention: unresolved markers stay queued until acknowledged/released/compensated/expired; pruning refuses unresolved/protected/missing payloads by default, erases aged payloads via <code>Context.erase</code> + <code>Tombstone</code> while keeping markers, and only expires unclaimed payloads with explicit <code>unresolved="expire"</code></td>
+<td><code>reactifact/expectations/quarantine.py</code></td>
+<td><code>tests/test_quarantine_retention.py::test_quarantine_queue_and_explicit_dispositions</code>, <code>tests/test_quarantine_retention.py::test_prune_quarantine_default_refuses_unresolved_and_dry_run_digest</code>, <code>tests/test_quarantine_retention.py::test_prune_quarantine_expire_erases_payload_keeps_marker_and_audit</code>, <code>tests/test_quarantine_retention.py::test_prune_quarantine_protected_missing_payload_and_grouped_markers</code>, <code>tests/test_quarantine_retention.py::test_prune_quarantine_keep_markers_false_and_policy_validation</code></td>
+</tr>
+<tr>
+<td>Quarantine markers propagate <code>Expectation.owner</code>; <code>quarantine_queue_entries</code> returns typed rows with owner/status/age; trace stores project marker/disposition writes into <code>quarantine_items</code>, and the <code>/hitl</code> Quarantine tab (<code>GET /api/quarantine</code>, <code>POST /api/quarantine/disposition</code>) plus <code>reactifact quarantine</code> CLI expose filters and operator dispositions</td>
+<td><code>reactifact/expectations/quarantine.py</code>, <code>reactifact/flow/compiled/node_expectations.py</code>, <code>reactifact/tracing/quarantine.py</code>, <code>reactifact/tracing/store.py</code>, <code>reactifact/tracing/postgres.py</code>, <code>reactifact/tracing/web.py</code>, <code>reactifact/tracing/templates/quarantine.html</code>, <code>reactifact/cli/quarantine.py</code></td>
+<td><code>tests/test_quarantine_queue.py::test_marker_owner_propagates_and_queue_rows_expose_status_age</code>, <code>tests/test_quarantine_queue.py::test_trace_store_quarantine_queue_projection_filters_and_actions</code>, <code>tests/test_quarantine_queue.py::test_quarantine_api_inbox_tab_and_cli</code>, <code>tests/test_native_postgres_trace_store.py::test_postgres_quarantine_projection_and_disposition</code></td>
+</tr>
+<tr>
+<td>Business-key effect ledger keeps immutable intent separate from attempts, serializes concurrent reservations, reconciles deterministically and prunes by DB time with refusals/caps/digest</td>
+<td><code>reactifact/recipes/effect_ledger.py</code></td>
+<td><code>tests/test_effect_ledger.py::test_intent_is_business_keyed_immutable_and_attempts_are_separate</code>, <code>tests/test_effect_ledger.py::test_concurrent_reservations_share_one_business_identity</code>, <code>tests/test_effect_ledger.py::test_reconcile_pending_is_deterministic_and_keeps_unknown</code>, <code>tests/test_effect_ledger.py::test_prune_uses_db_time_caps_refuses_open_and_reports_digest</code>, <code>tests/test_effect_ledger.py::test_prune_refuses_intent_with_pending_attempt</code>, <code>tests/test_effect_ledger.py::test_ledger_lock_timeout_is_retryable</code></td>
+</tr>
+<tr>
+<td>Warehouse/table snapshots keep semantic/content/temporal/environment identity separate and verify restatements with distinct verdicts; receipts render pinned snapshots</td>
+<td><code>reactifact/capture.py</code>, <code>reactifact/audit.py</code></td>
+<td><code>tests/test_table_snapshot.py::test_table_snapshot_separates_semantic_content_temporal_and_environment</code>, <code>tests/test_table_snapshot.py::test_verify_table_snapshot_match_drift_and_temporal_evidence</code>, <code>tests/test_table_snapshot.py::test_verify_table_snapshot_environment_verdicts_and_archive</code>, <code>tests/test_table_snapshot.py::test_warehouse_source_capture_archives_bytes_and_shows_in_receipt</code></td>
+</tr>
+<tr>
+<td><code>PostgresEffectLedger</code> mirrors the ledger API on PostgreSQL with schema-qualified tables, advisory business-key locks, retryable lock timeouts, deterministic reconciliation/pruning, and idempotent migration helpers that adopt pre-release tables and record applied versions</td>
+<td><code>reactifact/recipes/effect_ledger.py</code></td>
+<td><code>tests/test_effect_ledger_postgres.py::test_postgres_ledger_lifecycle_uses_schema_and_advisory_locks</code>, <code>tests/test_effect_ledger_postgres.py::test_postgres_ledger_lock_timeout_is_retryable</code>, <code>tests/test_effect_ledger_postgres.py::test_postgres_ledger_reconcile_pending_is_deterministic</code>, <code>tests/test_effect_ledger_postgres.py::test_postgres_ledger_prune_matches_sqlite_semantics</code>, <code>tests/test_effect_ledger_postgres.py::test_postgres_ledger_migrations_helpers_and_pre_release_adoption</code></td>
+</tr>
+<tr>
+<td><code>LedgerOutboxDispatcher</code> composes core outbox delivery with the effect ledger: records intent/attempt, settles on success, leaves intent pending on failure for retry/reconcile, skips redelivered actions whose ledger intent already succeeded, and rejects terminal failed intents without re-sending</td>
+<td><code>reactifact/recipes/outbox.py</code></td>
+<td><code>tests/test_outbox_ledger.py::test_ledger_outbox_dispatcher_sends_once_and_settles_ledger</code>, <code>tests/test_outbox_ledger.py::test_ledger_outbox_dispatcher_failure_then_retry</code>, <code>tests/test_outbox_ledger.py::test_ledger_outbox_dispatcher_skips_settled_and_rejects_failed_intent</code>, <code>tests/test_outbox_ledger.py::test_ledger_outbox_dispatcher_custom_mapping_and_validation</code></td>
+</tr>
+<tr>
+<td>Provenance relations support a typed registry (<code>RelationSpec</code>/<code>RelationRef</code>), accept specs across link/write APIs, warn on unregistered names in validation (strict compile errors), record dynamic unknown links in trace, and audit follows core + registered audit relations by default</td>
+<td><code>reactifact/provenance.py</code>, <code>reactifact/validate.py</code>, <code>reactifact/audit.py</code></td>
+<td><code>tests/test_provenance_relations.py::test_core_relations_are_known_and_registry_exposes_specs</code>, <code>tests/test_provenance_relations.py::test_register_relation_typed_spec_aliases_and_errors</code>, <code>tests/test_provenance_relations.py::test_relation_spec_accepted_by_linked_effects_context_patch_and_flow</code>, <code>tests/test_provenance_relations.py::test_audit_default_follows_registered_audit_relations_only</code>, <code>tests/test_provenance_relations.py::test_unregistered_relations_warn_in_validate_and_strict_compile_errors</code>, <code>tests/test_provenance_relations.py::test_dynamic_unregistered_relation_records_trace_decision</code></td>
+</tr>
+<tr>
+<td>Waiver policy counts consecutive self-renewals per expectation/consumer, warns at <code>max_self_renewals</code>, rejects same-actor renewal past <code>require_distinct_after</code> with <code>waiver_distinct_approver_required</code>, resets on a distinct actor, and exposes policy/streaks via <code>describe()</code> and validation</td>
+<td><code>reactifact/expectations/waivers.py</code>, <code>reactifact/flow/flow/core.py</code>, <code>reactifact/validate.py</code></td>
+<td><code>tests/test_expectations.py::test_waiver_policy_warns_on_repeated_self_renewals_and_actor_resets</code>, <code>tests/test_expectations.py::test_waiver_policy_rejects_self_renewal_past_distinct_threshold</code>, <code>tests/test_expectations.py::test_validation_reports_policy_violation_for_constructed_waiver_chain</code></td>
+</tr>
+<tr>
+<td>Contracts HTML/JSON/Markdown render the Expectations dashboard with manifest hash, policy, stages/owners, waiver streaks and acknowledgments</td>
+<td><code>reactifact/contracts/html.py</code>, <code>reactifact/contracts/serialize.py</code>, <code>reactifact/contracts/markdown.py</code>, <code>reactifact/contracts/templates/contracts.html</code></td>
+<td><code>tests/test_contracts_web.py::test_contracts_page_shows_expectation_dashboard</code></td>
+</tr>
+<tr>
+<td>Validation JSON and contracts JSON/HTML/Markdown expose one derived stage-ack summary (<code>total</code>/<code>active</code>/<code>expired</code>/<code>indefinite</code>/<code>active_expiring</code>) with <code>active = indefinite + active_expiring</code> and <code>total = active + expired</code></td>
+<td><code>reactifact/expectations/stages.py</code>, <code>reactifact/validate.py</code>, <code>reactifact/contracts/serialize.py</code>, <code>reactifact/contracts/html.py</code>, <code>reactifact/contracts/markdown.py</code></td>
+<td><code>tests/test_expectations.py::test_stage_ack_summary_is_derived_consistently_in_validation_and_contracts</code></td>
+</tr>
+<tr>
+<td>Contracts schema v2 requires <code>schema_version</code> and <code>review_view</code>; opt-in <code>as_of</code>/<code>review_within</code> yields a read-only historical view with echoed clock/generated_at and <code>expiring_soon</code> shared by HTML/JSON/Markdown/CLI; legacy payloads read as <code>unknown</code>/legacy and strict consumers can reject them</td>
+<td><code>reactifact/expectations/stages.py</code>, <code>reactifact/contracts/serialize.py</code>, <code>reactifact/contracts/web.py</code>, <code>reactifact/contracts/html.py</code>, <code>reactifact/contracts/markdown.py</code>, <code>reactifact/cli/contracts.py</code></td>
+<td><code>tests/test_contracts_web.py::test_contract_review_view_schema_is_live_and_legacy_is_unknown</code>, <code>tests/test_contracts_web.py::test_review_view_as_of_and_expiring_soon_shared_by_routes</code>, <code>tests/test_cli.py::test_contracts_command_exposes_review_view_flags</code></td>
+</tr>
+<tr>
+<td><code>ToolUseHITL(tool_policy=...)</code> / <code>create_tool_agent(hitl=True, tool_policy=...)</code> bridges policy decisions: <code>approve</code> creates an approval <code>PendingQuestion</code> with policy notes, <code>deny</code> returns a blocked observation, <code>allow</code> executes (including destructive tools), and every evaluation is recorded as a <code>tool_policy</code> trace decision</td>
+<td><code>reactifact/tools/use/hitl.py</code>, <code>reactifact/recipes/agent.py</code>, <code>reactifact/tools/policy.py</code></td>
+<td><code>tests/test_tool_policy.py::test_hitl_policy_approval_bridges_question_resume_and_trace</code>, <code>tests/test_tool_policy.py::test_hitl_policy_requires_approval_metadata_becomes_question</code>, <code>tests/test_tool_policy.py::test_hitl_policy_allow_runs_destructive_and_deny_blocks</code>, <code>tests/test_tool_policy.py::test_hitl_policy_approve_for_non_destructive_respects_denial</code>, <code>tests/test_tool_policy.py::test_create_tool_agent_tool_policy_requires_hitl</code></td>
+</tr>
+<tr>
+<td>Token-aware compaction measures artifacts/messages with a pluggable <code>TokenCounter</code>; the reactive compactor folds oldest messages only over <code>max_tokens</code> (soft cap, newest kept), <code>ChatMemory(max_tokens=...)</code> selects it, and <code>ToolLoop(history_max_tokens=)</code>/<code>TokenBudgetHistoryCompactor</code> folds older message/tool-call groups into a bounded summary; <code>ObservationStoreCompactor(max_tokens=)</code> caps inline observations</td>
+<td><code>reactifact/recipes/context_budget.py</code>, <code>reactifact/tools/loop/compaction.py</code>, <code>reactifact/chat/memory.py</code>, <code>reactifact/recipes/observation_store.py</code></td>
+<td><code>tests/test_token_budget.py::test_token_budget_compactor_folds_oldest_and_keeps_recent</code>, <code>tests/test_token_budget.py::test_history_compactor_preserves_tool_groups_and_builds_summary</code>, <code>tests/test_token_budget.py::test_tool_loop_history_max_tokens_compacts_between_rounds</code>, <code>tests/test_token_budget.py::test_observation_store_compactor_token_cap_folds_older_recent</code></td>
+</tr>
+<tr>
+<td>PostgreSQL adapters share a loop-bound <code>PostgresPool</code> (<code>pool=</code>, <code>ping()</code>, <code>aclose()</code>); borrowed pools survive store close, trace/KV queue queries share one projection builder, <code>tracing/postgres.py</code> is fully type-checked, and real-PG conformance covers shared pool + SQLite parity</td>
+<td><code>reactifact/postgres.py</code>, <code>reactifact/tracing/postgres.py</code>, <code>reactifact/checkpoints.py</code>, <code>reactifact/tracing/hitl.py</code>, <code>reactifact/tracing/quarantine.py</code></td>
+<td><code>tests/test_postgres_pool.py::test_shared_pool_is_not_closed_by_trace_or_kv_store</code>, <code>tests/test_postgres_conformance.py::test_postgres_shared_pool_and_trace_kv_stores_conformance</code>, <code>tests/test_postgres_conformance.py::test_postgres_and_sqlite_trace_queue_projection_parity</code></td>
+</tr>
+<tr>
+<td>Trace-to-scenario export supports seed type filters, recursive field redaction, string-length caps, written-type assertions, preserved seed artifact ids and golden assertions, mirrored by the <code>scenario --from-trace</code> CLI flags</td>
+<td><code>reactifact/testing/trace_scenario.py</code>, <code>reactifact/testing/lab.py</code>, <code>reactifact/cli/scenario.py</code></td>
+<td><code>tests/test_trace_scenario.py::test_trace_scenario_seed_filters_redaction_and_written_types</code>, <code>tests/test_trace_scenario.py::test_cli_trace_export_filters_redacts_and_sets_request</code></td>
+</tr>
+<tr>
+<td>Built-in adapters cover HMAC/HTTP attestation verification, JSON/SQLite query-time sources and live SQLite/PostgreSQL <code>WarehouseSource</code> captures with engine/snapshot identity</td>
+<td><code>reactifact/capture.py</code>, <code>reactifact/sources.py</code></td>
+<td><code>tests/test_adapters_sources_attestation.py::test_hmac_attestation_verifier_sign_rotate_and_reject</code>, <code>tests/test_adapters_sources_attestation.py::test_http_attestation_verifier_contract_and_fail_closed</code>, <code>tests/test_adapters_sources_attestation.py::test_json_source_search_resolve_and_capture</code>, <code>tests/test_adapters_sources_attestation.py::test_sqlite_source_searches_and_resolves_rows</code>, <code>tests/test_adapters_sources_attestation.py::test_sqlite_warehouse_source_reads_rows_and_environment</code>, <code>tests/test_adapters_sources_attestation.py::test_postgres_warehouse_source_reads_snapshot_identity_via_fake_driver</code></td>
+</tr>
+<tr>
+<td><code>ToolPacing</code> enforces global concurrency, token-bucket rate limits and per-tool circuit breakers (<code>CIRCUIT_OPEN</code> observation, half-open recovery); catalog records expose <code>parallel_safe</code>/<code>has_concurrency_key</code>/<code>timeout</code></td>
+<td><code>reactifact/tools/pacing.py</code>, <code>reactifact/tools/loop/execution.py</code>, <code>reactifact/tools/catalog.py</code></td>
+<td><code>tests/test_tool_pacing.py::test_tool_loop_global_concurrency_cap_and_catalog_metadata</code>, <code>tests/test_tool_pacing.py::test_tool_loop_circuit_breaker_blocks_repeated_failing_tool</code>, <code>tests/test_tool_pacing.py::test_circuit_breaker_opens_after_failures_and_recovers_after_cooldown</code></td>
+</tr>
+<tr>
+<td>Token-counter adapters plug into every <code>token_counter=</code> seam: <code>CachingTokenCounter</code> memoizes by sha256, <code>TiktokenTokenCounter</code> lazily uses optional <code>tiktoken</code>, and Anthropic/Gemini/generic HTTP adapters call count-tokens endpoints with caching, explicit <code>TokenCountError</code> and optional fallback</td>
+<td><code>reactifact/token_counters.py</code></td>
+<td><code>tests/test_token_counters.py::test_caching_token_counter_memoizes_and_evicts_lru</code>, <code>tests/test_token_counters.py::test_tiktoken_counter_lazy_loading_cache_and_missing_dependency</code>, <code>tests/test_token_counters.py::test_anthropic_token_counter_request_cache_and_fallback</code>, <code>tests/test_token_counters.py::test_gemini_token_counter_and_generic_http_counter</code></td>
+</tr>
+<tr>
+<td>Trace stores publish change events over SSE (<code>/api/events</code> with cursor/scope/session filters) and the dashboard supports live updates, <code>Group by</code> modes with aggregate headers, multi-run compare (<code>/api/traces/compare</code>, <code>/traces/compare</code>, <code>diff_traces_many</code>, first divergence) and URL-persisted run-detail state/previous-run compare</td>
+<td><code>reactifact/tracing/events.py</code>, <code>reactifact/tracing/store.py</code>, <code>reactifact/tracing/postgres.py</code>, <code>reactifact/tracing/web.py</code>, <code>reactifact/tracing/diff.py</code>, <code>reactifact/tracing/templates/live.js</code>, <code>reactifact/tracing/templates/compare.html</code></td>
+<td><code>tests/test_trace_live_compare.py::test_store_publishes_events_and_sse_stream_filters</code>, <code>tests/test_trace_live_compare.py::test_sse_endpoint_returns_event_stream_with_headers</code>, <code>tests/test_trace_live_compare.py::test_multi_run_compare_api_and_page</code>, <code>tests/test_trace_live_compare.py::test_trace_templates_expose_live_grouping_and_deep_links</code></td>
+</tr>
+<tr>
+<td>Trace run detail exports a <code>TraceScenario</code> via <code>GET /api/traces/{id}/scenario</code> with seed filters/redaction/max-string controls, provides first-error/slowest/critical-path waterfall controls and zoom, and traces-list live updates show a pending-updates banner while preserving scroll; contracts UI persists search/view in URL, diffs wiring snapshots via <code>/api/contracts/snapshot</code> + <code>/api/contracts/diff</code>, filters/sorts Expectations and links nodes to traces</td>
+<td><code>reactifact/tracing/web.py</code>, <code>reactifact/tracing/templates/ui_run.html</code>, <code>reactifact/tracing/templates/ui.html</code>, <code>reactifact/contracts/web.py</code>, <code>reactifact/contracts/html.py</code>, <code>reactifact/contracts/templates/contracts.html</code></td>
+<td><code>tests/test_trace_live_compare.py::test_trace_scenario_endpoint_exports_filtered_redacted_fixture</code>, <code>tests/test_trace_live_compare.py::test_run_detail_has_scenario_export_and_waterfall_controls</code>, <code>tests/test_contracts_web.py::test_contracts_snapshot_diff_api_and_ui</code>, <code>tests/test_contracts_web.py::test_contracts_expectations_toolbar_filters_and_review_controls</code></td>
+</tr>
+<tr>
+<td><code>create_observability_router</code> / <code>mount_observability</code> compose traces, contracts, metrics, online eval and knowledge under one prefix with shared auth/dependencies and automatic trace↔contracts links only when both are present; standalone trace/contracts routers omit cross-links (<code>contracts_url=</code>/<code>traces_url=</code> opt in)</td>
+<td><code>reactifact/web/observability.py</code>, <code>reactifact/tracing/web.py</code>, <code>reactifact/contracts/web.py</code>, <code>reactifact/contracts/html.py</code></td>
+<td><code>tests/test_observability_router.py::test_standalone_trace_and_contracts_routers_have_no_cross_links</code>, <code>tests/test_observability_router.py::test_observability_router_composes_surfaces_with_links_and_prefix</code>, <code>tests/test_observability_router.py::test_observability_router_one_sided_surfaces_omit_broken_links</code>, <code>tests/test_observability_router.py::test_observability_router_shared_auth_and_validation</code></td>
+</tr>
+<tr>
+<td><code>flow.chain</code> / <code>FlowStage.chain</code> mount a linear typed chain, auto-bind each step's single compatible unbound parameter to the previous output, preserve explicit pre-mounted inputs, return the last NodeHandle, reject ambiguous/missing matches atomically, and stay normal reactive wiring</td>
+<td><code>reactifact/flow/flow/core.py</code>, <code>reactifact/flow/stage.py</code></td>
+<td><code>tests/test_flow_chain.py::test_flow_chain_auto_wires_typed_linear_steps</code>, <code>tests/test_flow_chain.py::test_flow_chain_accepts_premounted_handle_with_extra_inputs</code>, <code>tests/test_flow_chain.py::test_flow_stage_chain_mounts_nodes_in_stage</code>, <code>tests/test_flow_chain.py::test_flow_chain_rejects_missing_or_ambiguous_steps</code></td>
+</tr>
+<tr>
+<td><code>flow.fanout</code> / <code>FlowStage.fanout</code> mount independent branches from one source (including <code>AnyOfPort</code>), auto-bind each branch's single compatible unbound parameter, preserve pre-mounted extra inputs, return ordered NodeHandles, and reject ambiguous/missing matches atomically</td>
+<td><code>reactifact/flow/flow/core.py</code>, <code>reactifact/flow/stage.py</code></td>
+<td><code>tests/test_flow_fanout.py::test_flow_fanout_auto_wires_branches_and_returns_ordered_handles</code>, <code>tests/test_flow_fanout.py::test_flow_fanout_premounted_branch_keeps_extra_inputs</code>, <code>tests/test_flow_fanout.py::test_flow_fanout_supports_any_of_source_and_stage_fanout</code>, <code>tests/test_flow_fanout.py::test_flow_fanout_errors_are_atomic</code></td>
+</tr>
+<tr>
+<td><code>examples/reliability_proof.py</code> runs offline proofs for provenance + deterministic replay, outbox redelivery skipping settled ledger effects, and trace → redacted regression scenario verification</td>
+<td><code>examples/reliability_proof.py</code></td>
+<td><code>tests/test_examples_new_features.py::test_reliability_proof_example_runs_offline</code></td>
+</tr>
+<tr>
+<td><code>examples/fork_and_diff.py</code> forks a checkpoint into two contexts with different style artifacts, re-runs only the review node, and structurally diffs the result without duplicating shared-prefix LLM calls</td>
+<td><code>examples/fork_and_diff.py</code></td>
+<td><code>tests/test_examples_new_features.py::test_fork_and_diff_example_runs_offline</code></td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>
